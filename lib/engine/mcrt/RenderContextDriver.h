@@ -57,6 +57,8 @@ namespace rec_time {
 
 namespace mcrt_computation {
 
+class ErrorLogForwarder;
+
 class McrtLogging;
 class RenderContextDestructionManager;
 
@@ -353,6 +355,8 @@ private:
 
     Watcher mRenderPrepWatcher;
     Watcher mHeartBeatWatcher;
+
+    ErrorLogForwarder* mErrorLogForwarder {nullptr}; // owned by the root logger while attached
 
     //------------------------------
     //

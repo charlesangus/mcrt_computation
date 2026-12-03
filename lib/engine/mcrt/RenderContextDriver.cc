@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 #include "RenderContextDriver.h"
 #include "RenderContextDestructionManager.h"
+#include "ErrorLogForwarder.h"
 
 #include <mcrt_computation/common/mcrt_logging/McrtLogging.h>
 #include <mcrt_computation/common/mcrt_logging/TimeStampDebugMsg.h>
@@ -10,6 +11,8 @@
 #include <mcrt_messages/RDLMessage.h>
 #include <moonray/rendering/rndr/PathVisualizerManager.h>
 #include <scene_rdl2/common/rec_time/RecTime.h>
+
+#include <log4cplus/logger.h>
 
 #include <iostream>
 #include <sstream>
@@ -70,6 +73,9 @@ RenderContextDriver::RenderContextDriver(const RenderContextDriverOptions& optio
 
     debugCommandParserConfigure();
 
+    mErrorLogForwarder = new ErrorLogForwarder(mMcrtNodeInfoMapItem.getMcrtNodeInfo());
+    log4cplus::Logger::getRoot().addAppender(log4cplus::SharedAppenderPtr(mErrorLogForwarder));
+
     //------------------------------
 
     mRenderPrepWatcher.boot(Watcher::RunMode::STOP_AND_GO, &mRenderPrepWatcher,
@@ -93,6 +99,10 @@ RenderContextDriver::~RenderContextDriver()
     // if we shut down heartBeatWatcher first.
     mHeartBeatWatcher.shutDown();
     mRenderPrepWatcher.shutDown();
+
+    // Detached before mMcrtNodeInfoMapItem goes: the root logger outlives this driver.
+    log4cplus::Logger::getRoot().removeAppender(log4cplus::SharedAppenderPtr(mErrorLogForwarder));
+    mErrorLogForwarder = nullptr;
 
     if (mRenderContext) delete mRenderContext;
 }
@@ -216,6 +226,8 @@ RenderContextDriver::renderPrepMain()
     std::cerr << ">> RenderContextDriver.cc renderPrepMain() start\n";
 #endif // end DEBUG_MSG_RENDERPREPMAIN
     McrtTimeStamp("renderPrepMain {", "start renderPrepMain");
+
+    mErrorLogForwarder->reset();
 
     MNRY_ASSERT(mRenderContext && "RenderContextDriver::main() can not run without renderContext");
 

@@ -12,6 +12,7 @@ add_library(${PROJECT_NAME}::${component} ALIAS ${component})
 target_sources(${component}
     PRIVATE
 	DeltaImageCache.cc
+        ErrorLogForwarder.cc
 	McrtDebugFeedback.cc
         McrtUpdate.cc
         MessageHistory.cc
