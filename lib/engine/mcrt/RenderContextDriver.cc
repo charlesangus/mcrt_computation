@@ -73,24 +73,33 @@ RenderContextDriver::RenderContextDriver(const RenderContextDriverOptions& optio
 
     debugCommandParserConfigure();
 
-    mErrorLogForwarder = new ErrorLogForwarder(mMcrtNodeInfoMapItem.getMcrtNodeInfo());
-    log4cplus::Logger::getRoot().addAppender(log4cplus::SharedAppenderPtr(mErrorLogForwarder));
+    mErrorLogForwarder = log4cplus::SharedAppenderPtr(new ErrorLogForwarder(mMcrtNodeInfoMapItem.getMcrtNodeInfo()));
+    log4cplus::Logger::getRoot().addAppender(mErrorLogForwarder);
 
     //------------------------------
 
-    mRenderPrepWatcher.boot(Watcher::RunMode::STOP_AND_GO, &mRenderPrepWatcher,
-                            [&]() {
-                                if (renderPrepMain()) {
-                                    if (mPostRenderPrepMainCallBack) {
-                                        mPostRenderPrepMainCallBack();
+    // No destructor runs for a constructor that throws, and the root logger would keep the
+    // forwarder, with its reference to mMcrtNodeInfoMapItem, past this driver.
+    try {
+        mRenderPrepWatcher.boot(Watcher::RunMode::STOP_AND_GO, &mRenderPrepWatcher,
+                                [&]() {
+                                    if (renderPrepMain()) {
+                                        if (mPostRenderPrepMainCallBack) {
+                                            mPostRenderPrepMainCallBack();
+                                        }
                                     }
-                                }
-                            });
+                                });
 
-    mHeartBeatWatcher.boot(Watcher::RunMode::NON_STOP, &mHeartBeatWatcher,
-                           [&]() {
-                               heartBeatMain();
-                           });
+        mHeartBeatWatcher.boot(Watcher::RunMode::NON_STOP, &mHeartBeatWatcher,
+                               [&]() {
+                                   heartBeatMain();
+                               });
+    } catch (...) {
+        mHeartBeatWatcher.shutDown();
+        mRenderPrepWatcher.shutDown();
+        log4cplus::Logger::getRoot().removeAppender(mErrorLogForwarder);
+        throw;
+    }
 }
 
 RenderContextDriver::~RenderContextDriver()
@@ -101,8 +110,7 @@ RenderContextDriver::~RenderContextDriver()
     mRenderPrepWatcher.shutDown();
 
     // Detached before mMcrtNodeInfoMapItem goes: the root logger outlives this driver.
-    log4cplus::Logger::getRoot().removeAppender(log4cplus::SharedAppenderPtr(mErrorLogForwarder));
-    mErrorLogForwarder = nullptr;
+    log4cplus::Logger::getRoot().removeAppender(mErrorLogForwarder);
 
     if (mRenderContext) delete mRenderContext;
 }
@@ -227,7 +235,7 @@ RenderContextDriver::renderPrepMain()
 #endif // end DEBUG_MSG_RENDERPREPMAIN
     McrtTimeStamp("renderPrepMain {", "start renderPrepMain");
 
-    mErrorLogForwarder->reset();
+    static_cast<ErrorLogForwarder*>(mErrorLogForwarder.get())->reset();
 
     MNRY_ASSERT(mRenderContext && "RenderContextDriver::main() can not run without renderContext");
 

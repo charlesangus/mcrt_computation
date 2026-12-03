@@ -32,6 +32,7 @@ ErrorLogForwarder::reset()
 {
     std::lock_guard<std::mutex> lock(mMutex);
     mSent.clear();
+    mCapReported = false;
 }
 
 // static function
@@ -62,14 +63,34 @@ ErrorLogForwarder::append(const log4cplus::spi::InternalLoggingEvent& event)
             c = ' ';
         }
     }
+    if (text.size() > maxMessageLength()) {
+        size_t end = maxMessageLength();
+        // Cut on a UTF-8 character boundary: a continuation byte is 10xxxxxx.
+        while (end > 0 && (static_cast<unsigned char>(text[end]) & 0xC0) == 0x80) {
+            --end;
+        }
+        text.resize(end);
+        text += " [...]";
+    }
     const std::string line = prefix() + (level >= log4cplus::FATAL_LOG_LEVEL ? "Fatal: " : "Error: ") + text;
+    std::string send;
     {
         std::lock_guard<std::mutex> lock(mMutex);
-        if (mSent.size() >= maxMessages() || !mSent.insert(line).second) {
+        if (mSent.count(line) != 0) {
             return;
         }
+        if (mSent.size() < maxMessages()) {
+            mSent.insert(line);
+            send = line;
+        } else if (!mCapReported) {
+            // How many more will come is not known when the first is held back, so the line has no count.
+            mCapReported = true;
+            send = prefix() + "Error: further errors suppressed after the first " + std::to_string(maxMessages());
+        }
     }
-    mNodeInfo.enqGenericComment(line);
+    if (!send.empty()) {
+        mNodeInfo.enqGenericComment(send);
+    }
 }
 
 } // namespace mcrt_computation
