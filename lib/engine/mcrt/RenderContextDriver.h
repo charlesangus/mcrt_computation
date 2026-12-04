@@ -71,7 +71,6 @@ public:
     using PostRenderPrepMainCallBack = std::function<void()>;
     using ProgressiveFrameSendCallBack =
         std::function<void(mcrt::ProgressiveFrame::Ptr msg, const std::string &source)>;
-    using DeepFrameSendCallBack = std::function<void(mcrt::DeepFrame::Ptr msg, const std::string &source)>;
     using StartFrameCallBack = std::function<void(const bool reloadScn, const std::string &source)>;
     using StopFrameCallBack = std::function<void(const std::string &soruce)>;
 
@@ -162,6 +161,7 @@ public:
     using PostMainCallBack = std::function<void()>;
     using ProgressiveFrameSendCallBack =
         std::function<void(mcrt::ProgressiveFrame::Ptr msg, const std::string &source)>;
+    using DeepFrameSendCallBack = std::function<void(mcrt::DeepFrame::Ptr msg, const std::string &source)>;
     using StartFrameCallBack = std::function<void(const bool reloadScn, const std::string &source)>;
     using StopFrameCallBack = std::function<void(const std::string &soruce)>;
     using GetTimingRecFrameCallBack = std::function<TimingRecorder::TimingRecorderSingleFrameShPtr()>;
