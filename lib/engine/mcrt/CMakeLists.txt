@@ -21,6 +21,7 @@ target_sources(${component}
         RenderContextDriver_enqMessage.cc
         RenderContextDriver_evalMessage.cc
 	RenderContextDriver_feedback.cc
+        RenderContextDriver_deepFrame.cc
         RenderContextDriver_onIdle.cc
         RenderContextDriver_startStop.cc
         RenderContextDriverManager.cc

@@ -373,6 +373,13 @@ ProgMcrtComputation::onIdle()
         }
     }
 
+    // Not credit gated: the client takes the whole deep frame or none, and a slice ends early on a stop.
+    if (driver->sendDeepFrameBands([&](mcrt::DeepFrame::Ptr msg, const std::string& source) {
+            send(msg, arras4::api::withSource(source));
+        })) {
+        return;
+    }
+
     if (!driver->isEnoughSendInterval(mFps, mDispatchGatesFrame)) {
         return; // Interval-wise, we are not ready to send data
     }

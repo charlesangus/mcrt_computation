@@ -13,6 +13,7 @@
 #include <mcrt_dataio/engine/merger/FbMsgMultiChans.h>
 #include <mcrt_dataio/engine/merger/MergeActionTracker.h>
 #include <mcrt_dataio/share/util/FloatValueTracker.h>
+#include <mcrt_messages/DeepFrame.h>
 #include <mcrt_messages/GeometryData.h>
 #include <mcrt_messages/OutputRates.h>
 #include <mcrt_messages/ProgressiveFeedback.h>
@@ -70,6 +71,7 @@ public:
     using PostRenderPrepMainCallBack = std::function<void()>;
     using ProgressiveFrameSendCallBack =
         std::function<void(mcrt::ProgressiveFrame::Ptr msg, const std::string &source)>;
+    using DeepFrameSendCallBack = std::function<void(mcrt::DeepFrame::Ptr msg, const std::string &source)>;
     using StartFrameCallBack = std::function<void(const bool reloadScn, const std::string &source)>;
     using StopFrameCallBack = std::function<void(const std::string &soruce)>;
 
@@ -229,6 +231,11 @@ public:
 
     void sendDelta(ProgressiveFrameSendCallBack callBackSend);
 
+    // Sends the next bands of the final frame's deep buffer, for about a time slice so that messages are
+    // handled between calls, and stops the frame once the last is sent or the transfer is abandoned.
+    // Returns whether a transfer is still under way.
+    bool sendDeepFrameBands(const DeepFrameSendCallBack& callBackSend);
+
     void applyUpdatesAndRestartRender(const GetTimingRecFrameCallBack& getTimingRecFrameCallBack);
 
     //------------------------------
@@ -320,6 +327,11 @@ private:
                                      std::vector<std::string>& infoDataArray,
                                      ProgressiveFrameSendCallBack callBackSend); // MTsafe
     void sendProgressiveFrameMessageInfoOnly(std::vector<std::string>& infoDataArray); // MTsafe 
+
+    // Starts sending the deep buffer of the frame whose FINISHED snapshot was just sent, when it has deep
+    // outputs.  Returns false when there is nothing to send.
+    bool startDeepFrame();
+    void endDeepFrame();
 
     float getRenderProgress();
     float getGlobalRenderProgress();
@@ -429,6 +441,24 @@ private:
     uint32_t mSyncId {0};
 
     std::string mSource; // source id, correlating incoming to outgoing messages
+
+    struct DeepFrameTransfer {
+        bool mActive {false};
+        uint32_t mSyncId {0};
+        std::vector<int> mAovs;
+        std::vector<std::string> mChannelNames;
+        // Per resolved channel past Z, ZBack and A, whether it is sent.
+        std::vector<bool> mKeepChannel;
+        unsigned mResolvedSampleSize {0};
+        scene_rdl2::fb_util::PixelBuffer<unsigned> mSamplesCount;
+        mcrt::DeepFrame::Window mAperture;
+        mcrt::DeepFrame::Window mRegion;
+        uint32_t mBandCount {0};
+        uint32_t mNextBand {0};
+        uint64_t mBytesSent {0};
+        double mStartTime {0.0};
+    };
+    DeepFrameTransfer mDeepFrame;
 
     // 1st frame snapshsot timing control
     int mInitFrameNonDelayedSnapshotMaxNode {0};

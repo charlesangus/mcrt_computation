@@ -164,7 +164,12 @@ RenderContextDriver::sendDelta(ProgressiveFrameSendCallBack callBackSend)
                         // sent FINISH condition last message.
                         // We are going to call stopFrame() in order to execute the post-rendering
                         // procedure (like rendering log dump etc).
-                        mRenderContext->stopFrame();
+                        // The deep buffer is read before stopFrame(), so a deep frame is sent first and
+                        // sendDeepFrameBands() stops the frame once it is.  Merged multi-machine renders
+                        // carry no deep.
+                        if (isMultiMachine() || !startDeepFrame()) {
+                            mRenderContext->stopFrame();
+                        }
                     }
                     dataSendFlag = true;
                 }
