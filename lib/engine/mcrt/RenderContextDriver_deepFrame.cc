@@ -18,9 +18,6 @@ namespace {
 // Small enough that a 1080p band of full deep stays a few MiB, far below the message and chunking limits.
 constexpr uint32_t sDeepBandRows = 64;
 
-// How long one onIdle() call may spend sending bands. Messages, a stop among them, are only handled between
-// calls, so this bounds how late a stop is seen.
-constexpr double sDeepSliceSeconds = 0.05;
 
 double
 nowSeconds()
@@ -113,46 +110,45 @@ RenderContextDriver::sendDeepFrameBands(const DeepFrameSendCallBack& callBackSen
     const uint32_t width = t.mSamplesCount.getWidth();
     const uint32_t height = t.mSamplesCount.getHeight();
     const size_t keptSize = t.mChannelNames.size();
-    const double sliceStart = nowSeconds();
 
-    do {
-        mcrt::DeepFrame::Ptr msg = std::make_shared<mcrt::DeepFrame>();
-        msg->mFrameId = t.mSyncId;
-        msg->mWidth = width;
-        msg->mHeight = height;
-        msg->mAperture = t.mAperture;
-        msg->mRegion = t.mRegion;
-        msg->mChannelNames = t.mChannelNames;
-        msg->mBandIndex = t.mNextBand;
-        msg->mBandCount = t.mBandCount;
+    // One band per call: messages, a stop or an update among them, are handled on this thread only between
+    // onIdle() calls, so a stop waits for at most one band.
+    mcrt::DeepFrame::Ptr msg = std::make_shared<mcrt::DeepFrame>();
+    msg->mFrameId = t.mSyncId;
+    msg->mWidth = width;
+    msg->mHeight = height;
+    msg->mAperture = t.mAperture;
+    msg->mRegion = t.mRegion;
+    msg->mChannelNames = t.mChannelNames;
+    msg->mBandIndex = t.mNextBand;
+    msg->mBandCount = t.mBandCount;
 
-        if (t.mBandCount) {
-            msg->mRowBegin = t.mNextBand * sDeepBandRows;
-            msg->mRowEnd = std::min(height, msg->mRowBegin + sDeepBandRows);
-            std::vector<float> resolved;
-            mRenderContext->resolveDeepRows(msg->mRowBegin, msg->mRowEnd, t.mAovs, t.mSamplesCount,
-                                            msg->mCounts, resolved);
-            if (keptSize == t.mResolvedSampleSize) {
-                msg->mSamples = std::move(resolved);
-            } else {
-                const size_t samples = resolved.size() / t.mResolvedSampleSize;
-                msg->mSamples.reserve(samples * keptSize);
-                for (size_t s = 0; s < samples; ++s) {
-                    const float* in = resolved.data() + s * t.mResolvedSampleSize;
-                    msg->mSamples.insert(msg->mSamples.end(), in, in + 3);
-                    for (size_t c = 0; c < t.mKeepChannel.size(); ++c) {
-                        if (t.mKeepChannel[c]) {
-                            msg->mSamples.push_back(in[3 + c]);
-                        }
+    if (t.mBandCount) {
+        msg->mRowBegin = t.mNextBand * sDeepBandRows;
+        msg->mRowEnd = std::min(height, msg->mRowBegin + sDeepBandRows);
+        std::vector<float> resolved;
+        mRenderContext->resolveDeepRows(msg->mRowBegin, msg->mRowEnd, t.mAovs, t.mSamplesCount,
+                                        msg->mCounts, resolved);
+        if (keptSize == t.mResolvedSampleSize) {
+            msg->mSamples = std::move(resolved);
+        } else {
+            const size_t samples = resolved.size() / t.mResolvedSampleSize;
+            msg->mSamples.reserve(samples * keptSize);
+            for (size_t s = 0; s < samples; ++s) {
+                const float* in = resolved.data() + s * t.mResolvedSampleSize;
+                msg->mSamples.insert(msg->mSamples.end(), in, in + 3);
+                for (size_t c = 0; c < t.mKeepChannel.size(); ++c) {
+                    if (t.mKeepChannel[c]) {
+                        msg->mSamples.push_back(in[3 + c]);
                     }
                 }
             }
         }
+    }
 
-        t.mBytesSent += msg->serializedLength();
-        callBackSend(msg, mSource);
-        ++t.mNextBand;
-    } while (t.mNextBand < t.mBandCount && nowSeconds() - sliceStart < sDeepSliceSeconds);
+    t.mBytesSent += msg->serializedLength();
+    callBackSend(msg, mSource);
+    ++t.mNextBand;
 
     if (t.mNextBand < t.mBandCount) {
         return true;

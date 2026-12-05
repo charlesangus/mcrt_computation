@@ -231,8 +231,8 @@ public:
 
     void sendDelta(ProgressiveFrameSendCallBack callBackSend);
 
-    // Sends the next bands of the final frame's deep buffer, for about a time slice so that messages are
-    // handled between calls, and stops the frame once the last is sent or the transfer is abandoned.
+    // Sends the next band of the final frame's deep buffer, so that messages are handled between bands, and
+    // stops the frame once the last is sent or the transfer is abandoned.
     // Returns whether a transfer is still under way.
     bool sendDeepFrameBands(const DeepFrameSendCallBack& callBackSend);
 

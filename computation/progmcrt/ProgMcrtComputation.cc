@@ -373,7 +373,7 @@ ProgMcrtComputation::onIdle()
         }
     }
 
-    // Not credit gated: the client takes the whole deep frame or none, and a slice ends early on a stop.
+    // Not credit gated: the client takes the whole deep frame or none, and a stop is seen before the next band.
     if (driver->sendDeepFrameBands([&](mcrt::DeepFrame::Ptr msg, const std::string& source) {
             send(msg, arras4::api::withSource(source));
         })) {
