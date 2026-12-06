@@ -15,6 +15,10 @@ list(APPEND CMAKE_MODULE_PATH ${CMAKE_CURRENT_SOURCE_DIR}/cmake)
 
 include(OMR_Platform)
 
+if(CMAKE_PROJECT_NAME STREQUAL PROJECT_NAME)
+    include(CTest)
+endif()
+
 # ================================================
 # Options
 # ================================================
@@ -73,6 +77,12 @@ include(SConscriptStub)
 # ================================================
 add_subdirectory(lib)
 add_subdirectory(computation)
+
+if((CMAKE_PROJECT_NAME STREQUAL PROJECT_NAME OR ${PROJECT_NAME_UPPER}_BUILD_TESTING)
+        AND BUILD_TESTING)
+    find_package(CppUnit REQUIRED)
+    add_subdirectory(tests)
+endif()
 
 # ================================================
 # Install

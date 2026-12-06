@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 #include "RenderContextDriver.h"
 #include "RenderContextDestructionManager.h"
+#include "ErrorLogForwarder.h"
 
 #include <mcrt_computation/common/mcrt_logging/McrtLogging.h>
 #include <mcrt_computation/common/mcrt_logging/TimeStampDebugMsg.h>
@@ -10,6 +11,8 @@
 #include <mcrt_messages/RDLMessage.h>
 #include <moonray/rendering/rndr/PathVisualizerManager.h>
 #include <scene_rdl2/common/rec_time/RecTime.h>
+
+#include <log4cplus/logger.h>
 
 #include <iostream>
 #include <sstream>
@@ -70,21 +73,33 @@ RenderContextDriver::RenderContextDriver(const RenderContextDriverOptions& optio
 
     debugCommandParserConfigure();
 
+    mErrorLogForwarder = log4cplus::SharedAppenderPtr(new ErrorLogForwarder(mMcrtNodeInfoMapItem.getMcrtNodeInfo()));
+    log4cplus::Logger::getRoot().addAppender(mErrorLogForwarder);
+
     //------------------------------
 
-    mRenderPrepWatcher.boot(Watcher::RunMode::STOP_AND_GO, &mRenderPrepWatcher,
-                            [&]() {
-                                if (renderPrepMain()) {
-                                    if (mPostRenderPrepMainCallBack) {
-                                        mPostRenderPrepMainCallBack();
+    // No destructor runs for a constructor that throws, and the root logger would keep the
+    // forwarder, with its reference to mMcrtNodeInfoMapItem, past this driver.
+    try {
+        mRenderPrepWatcher.boot(Watcher::RunMode::STOP_AND_GO, &mRenderPrepWatcher,
+                                [&]() {
+                                    if (renderPrepMain()) {
+                                        if (mPostRenderPrepMainCallBack) {
+                                            mPostRenderPrepMainCallBack();
+                                        }
                                     }
-                                }
-                            });
+                                });
 
-    mHeartBeatWatcher.boot(Watcher::RunMode::NON_STOP, &mHeartBeatWatcher,
-                           [&]() {
-                               heartBeatMain();
-                           });
+        mHeartBeatWatcher.boot(Watcher::RunMode::NON_STOP, &mHeartBeatWatcher,
+                               [&]() {
+                                   heartBeatMain();
+                               });
+    } catch (...) {
+        mHeartBeatWatcher.shutDown();
+        mRenderPrepWatcher.shutDown();
+        log4cplus::Logger::getRoot().removeAppender(mErrorLogForwarder);
+        throw;
+    }
 }
 
 RenderContextDriver::~RenderContextDriver()
@@ -93,6 +108,9 @@ RenderContextDriver::~RenderContextDriver()
     // if we shut down heartBeatWatcher first.
     mHeartBeatWatcher.shutDown();
     mRenderPrepWatcher.shutDown();
+
+    // Detached before mMcrtNodeInfoMapItem goes: the root logger outlives this driver.
+    log4cplus::Logger::getRoot().removeAppender(mErrorLogForwarder);
 
     if (mRenderContext) delete mRenderContext;
 }
@@ -216,6 +234,8 @@ RenderContextDriver::renderPrepMain()
     std::cerr << ">> RenderContextDriver.cc renderPrepMain() start\n";
 #endif // end DEBUG_MSG_RENDERPREPMAIN
     McrtTimeStamp("renderPrepMain {", "start renderPrepMain");
+
+    static_cast<ErrorLogForwarder*>(mErrorLogForwarder.get())->reset();
 
     MNRY_ASSERT(mRenderContext && "RenderContextDriver::main() can not run without renderContext");
 

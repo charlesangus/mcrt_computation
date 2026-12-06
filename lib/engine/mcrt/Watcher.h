@@ -61,7 +61,7 @@ private:
 
     std::atomic<ThreadState> mThreadState {ThreadState::INIT};
     std::atomic<RunState> mRunState {RunState::WAIT};
-    bool mThreadShutdown {false};
+    std::atomic<bool> mThreadShutdown {false};
 
     mutable std::mutex mMutexBoot;
     std::condition_variable mCvBoot; // using by threadMain boot sequence

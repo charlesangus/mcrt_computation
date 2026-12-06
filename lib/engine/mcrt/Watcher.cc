@@ -11,14 +11,7 @@ namespace mcrt_computation {
 
 Watcher::~Watcher()
 {
-    mThreadShutdown = true;
-
-    mRunState = RunState::START;
-    mCvRun.notify_one(); // notify to threadMain main loop
-    
-    if (mThread.joinable()) {
-        mThread.join();
-    }
+    shutDown();
 }
 
 void
@@ -38,6 +31,9 @@ Watcher::boot(RunMode runMode, Watcher* watcher, const CallBackFunc& callBack)
 void
 Watcher::resume()
 {
+    // The state changes under mMutexRun: a notify sent between the waiter's predicate check and its
+    // sleep would otherwise be lost and the thread would never run the callback.
+    std::lock_guard<std::mutex> lock(mMutexRun);
     if (mRunState == RunState::WAIT) {
         mRunState = RunState::START;
         mCvRun.notify_one(); // notify to RenderContextDriver threadMain loop
@@ -53,11 +49,13 @@ Watcher::isRunStateWait() const
 void
 Watcher::shutDown()
 {
-    mThreadShutdown = true;
-
-    mRunState = RunState::START;
+    {
+        std::lock_guard<std::mutex> lock(mMutexRun);
+        mThreadShutdown = true;
+        mRunState = RunState::START;
+    }
     mCvRun.notify_one(); // notify to RenderContextDriver threadMain loop
-    
+
     if (mThread.joinable()) {
         mThread.join();
     }
@@ -82,10 +80,16 @@ void
 Watcher::threadMain(Watcher* watcher, const CallBackFunc& callBack)
 {
     // First of all change thread's threadState condition and do notify_one to caller
-    watcher->mThreadState = ThreadState::IDLE;
+    // Set under mMutexBoot: boot() checks the state and then sleeps, and an unlocked store plus notify
+    // can land between the two, leaving boot() (and the computation's configure) blocked forever.
+    {
+        std::lock_guard<std::mutex> lock(watcher->mMutexBoot);
+        watcher->mThreadState = ThreadState::IDLE;
+    }
     watcher->mCvBoot.notify_one(); // notify to Watcher's constructor
 
     if (watcher->mRunMode == RunMode::NON_STOP) {
+        std::lock_guard<std::mutex> lock(watcher->mMutexRun);
         watcher->mRunState = RunState::START;
     }
 
@@ -106,7 +110,10 @@ Watcher::threadMain(Watcher* watcher, const CallBackFunc& callBack)
         watcher->mThreadState = ThreadState::IDLE;
 
         if (watcher->mRunMode == RunMode::STOP_AND_GO) {
-            watcher->mRunState = RunState::WAIT;
+            std::lock_guard<std::mutex> lock(watcher->mMutexRun);
+            if (!watcher->mThreadShutdown) {
+                watcher->mRunState = RunState::WAIT;
+            }
         }
 
         if (watcher->mThreadShutdown) { // after exit test

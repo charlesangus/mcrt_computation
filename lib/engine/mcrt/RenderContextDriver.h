@@ -31,6 +31,8 @@
 #include <scene_rdl2/common/grid_util/Parser.h>
 #include <scene_rdl2/common/math/Viewport.h>
 
+#include <log4cplus/appender.h>
+
 #include <atomic>
 
 #include <cmath> // NAN
@@ -57,6 +59,8 @@ namespace rec_time {
 } // namespace scene_rdl2
 
 namespace mcrt_computation {
+
+class ErrorLogForwarder;
 
 class McrtLogging;
 class RenderContextDestructionManager;
@@ -365,6 +369,8 @@ private:
 
     Watcher mRenderPrepWatcher;
     Watcher mHeartBeatWatcher;
+
+    log4cplus::SharedAppenderPtr mErrorLogForwarder; // an ErrorLogForwarder, attached to the root logger
 
     //------------------------------
     //
